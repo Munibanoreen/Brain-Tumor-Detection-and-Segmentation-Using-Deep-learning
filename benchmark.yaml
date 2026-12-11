@@ -1,0 +1,63 @@
+# AE-KDLight - Benchmark Brain Tumor MRI dataset (Kaggle, 4 x 1400 images, 70/30 split)
+experiment: benchmark
+seed: 42
+device: null                 # null = auto (cuda > mps > cpu)
+amp: true                    # mixed precision on CUDA
+output_dir: outputs/benchmark
+
+data:
+  root: data/benchmark       # contains train/ and test/ (see scripts/prepare_data.py)
+  img_size: 224
+  crop_brain: true           # crop away black background before resizing
+  val_fraction: 0.10         # stratified validation split carved from train
+  num_workers: 4
+  weighted_sampler: true     # class-balanced sampling
+  class_weighted_loss: false # set true to also weight the CE loss by inverse frequency
+
+teacher:
+  arch: regnety_aekd         # regnety_aekd | regnety_plain | mobilenet_v2
+  model:
+    backbone: regnet_y_8gf   # any torchvision RegNet (regnet_y_3_2gf, regnet_y_1_6gf, ...)
+    pretrained: true         # ImageNet weights
+    rope_heads: 8
+    rope_dim: 512
+    hidden_dim: 256
+    dropout: 0.30
+  train:
+    epochs: 30
+    batch_size: 32
+    lr: 3.0e-4               # head LR; backbone uses lr * backbone_lr_mult
+    backbone_lr_mult: 0.1
+    weight_decay: 1.0e-4
+    label_smoothing: 0.1
+    early_stop_patience: 8
+
+student:
+  arch: aekdlight
+  model:
+    use_cbam: true
+    use_rope: true
+    rope_heads: 4
+  train:
+    epochs: 30
+    batch_size: 32
+    lr: 1.0e-3               # paper: AdamW, lr 1e-3, wd 1e-4, 30 epochs, batch 32
+    weight_decay: 1.0e-4
+    label_smoothing: 0.1
+    early_stop_patience: null
+
+kd:
+  enabled: true
+  teacher_ckpt: outputs/benchmark/teacher/best.pt
+  temperature: 4.0
+  alpha_ce: 0.5
+  alpha_kd: 0.5
+  alpha_feat: 0.1
+  feat_mode: both            # none | embed | spatial | both
+
+scheduler:                   # ReduceLROnPlateau on validation macro-F1
+  factor: 0.5
+  patience: 3
+  min_lr: 1.0e-6
+
+tta: true                    # test-time augmentation (image + horizontal flip)
